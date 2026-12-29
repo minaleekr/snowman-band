@@ -1,5 +1,5 @@
 // Pixel art: one character is one pixel, looked up in COLORS; '.' is empty.
-const COLORS: Record<string, string> = {
+export const COLORS: Record<string, string> = {
   w: '#f4f8fc', // snow
   s: '#c3d3e4', // snow in shade
   k: '#2f3542', // hat, eyes, buttons
@@ -32,7 +32,7 @@ const SNOWMAN = [
   '....sssssssss.....',
 ]
 
-const FRIEND = [
+export const FRIEND = [
   '..bbbbbbbbbb..',
   '..bbbbbbbbbb..',
   '..bbbbbbbbbb..',

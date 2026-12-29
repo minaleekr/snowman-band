@@ -1,1 +1,1 @@
-{ "name": "snowman-band", "version": "0.1.0", "description": "A blinking snowman and a small brown friend in the snow, above the prompt", "types": "./types/index.d.ts" }
+{ "name": "snowman-band", "version": "0.2.0", "description": "Falling snow above the prompt that piles up: gather it with the mouse and build snowmen", "types": "./types/index.d.ts" }

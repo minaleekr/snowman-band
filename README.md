@@ -1,8 +1,8 @@
 # snowman-band
 
-Claude Code 입력창 위에 눈사람과 갈색 친구를 띄우는 모드입니다. 눈이 내리고, 눈사람은 눈을 깜빡이고, 갈색 친구는 가끔 폴짝 뜁니다. 터미널에서는 간단한 문자 그림으로 나옵니다.
+Claude Code 입력창 위에 눈밭을 만드는 모드입니다. 눈이 내려 쌓이고, 마우스로 눈을 쓸거나 굴려서 눈사람을 만들 수 있습니다. 갈색 친구도 함께 있습니다.
 
-A Claude Code mod that draws a blinking snowman and a small brown friend in falling snow above the prompt. The terminal shows a small text drawing instead.
+A Claude Code mod that puts a snowfield above the prompt. Snow falls and piles up; sweep it with the mouse, roll it into balls, and stack two balls into a snowman.
 
 ## 설치 / Install
 
@@ -20,6 +20,14 @@ claude plugin install snowman-band --marketplace minaleekr/snowman-band
 
 데스크톱 앱에서는 입력창 옆 **+** → **Plugins** → **Add marketplace**에 `minaleekr/snowman-band`를 넣고 **Add plugin**을 누릅니다.
 
-## 사용 / Use
+## 놀기 / Play
 
-`/snowman`을 입력하면 숨기고, 다시 입력하면 나타납니다. (`/snowman` hides or shows it.)
+- **쓸기 / Sweep:** 쌓인 눈 위로 마우스를 움직이면 눈이 밀려 모입니다.
+- **굴리기 / Roll:** 쌓인 눈을 누른 채 끌면 눈덩이가 커집니다. 놓으면 떨어집니다.
+- **눈사람 / Snowman:** 눈덩이를 다른 눈덩이 위에 놓으면 눈사람이 됩니다.
+- **옮기기 / Move:** 눈덩이나 눈사람을 끌어서 옮깁니다.
+- `/snowman`: 숨기기, 다시 보이기 (hide or show)
+- `/snowman reset`: 새 눈밭으로 시작 (start over)
+
+데스크톱 앱과 마우스를 지원하는 터미널에서 놀 수 있습니다. 모바일 앱과 VS Code에서는 움직이는 그림만 나옵니다.
+Play works in the desktop app and in terminals with mouse support; phones and VS Code show a moving picture only.
