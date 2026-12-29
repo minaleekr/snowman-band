@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>눈사람 눈밭</title>
+<meta name="claude:search" content="A full-screen pixel-art snowfield toy in Korean. Snow falls and piles up; the player sweeps it, rolls snowballs by dragging, and stacks them into dressed snowmen beside a small brown friend. A winter dusk scene with hills, pines and a lit cabin. Also called a snowman builder, falling-snow sandbox or snow playground.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#27376b;color:#fff;color-scheme:dark;font:17px/1.45 Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;touch-action:none;cursor:grab;outline-offset:-4px}
+canvas.hold{cursor:grabbing}
+canvas:focus-visible{outline:3px solid #ffc46b}
+header{position:fixed;top:0;left:0;right:0;padding:18px 20px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-start;justify-content:space-between;pointer-events:none}
+h1{margin:0;font-size:clamp(32px,5vw,44px);line-height:1.05;font-weight:400}
+p{margin:6px 0 0;max-width:30em;text-wrap:pretty;word-break:keep-all}
+nav{display:flex;flex-wrap:wrap;gap:8px;pointer-events:auto}
+button{min-height:44px;padding:0 16px;border:0;border-radius:6px;background:#fff;color:#27376b;font:inherit;cursor:pointer;box-shadow:0 4px 0 #a9bbe0}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #a9bbe0}
+button:focus-visible{outline:3px solid #ffc46b;outline-offset:2px}
+@media(max-width:600px){header{padding:14px 16px}p{font-size:16px}button{padding:0 13px}}
+</style>
+</head>
+<body>
+<canvas id="field" tabindex="0" role="application" aria-label="눈밭. 화살표 키로 손을 움직이고 스페이스로 눈을 잡거나 놓아요."></canvas>
+<header>
+  <div>
+    <h1>눈사람 눈밭</h1>
+    <p id="hint" role="status">눈을 누른 채 끌면 눈덩이가 커져요. 눈덩이 위에 눈덩이를 올려 보세요.</p>
+  </div>
+  <nav>
+    <button id="amount" type="button">눈: 보통</button>
+    <button id="fresh" type="button">새 눈밭</button>
+  </nav>
+</header>
+<script>
+{
+const $ = id => document.getElementById(id)
+const canvas = $('field'), ctx = canvas.getContext('2d')
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+const KEY = 'snowfield-1'
+const AMOUNTS = [['조금', 0.35], ['보통', 1], ['펑펑', 3]]
+const FIRST_HINT = $('hint').textContent
+
+// Everything is measured in art pixels; one is `size` CSS pixels.
+const MAX_R = 14, MIN_R = 3.5, MAX_BALLS = 3, MAX_ITEMS = 14
+const FULL = 15, START = 9
+let W = 0, H = 0, size = 5, tick = 0
+let depth = [], items = [], flakes = [], held = null, hand = null, amount = 1
+let friend = { x: 30, way: 1, hop: 0, rest: 60 }
+let backdrop = null, previous = null
+
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
+const area = r => Math.PI * r * r
+const radius = a => Math.sqrt(a / Math.PI)
+const base = x => H * 0.13 + Math.sin(x / 47) * 3 + Math.sin(x / 19 + 2) * 1.4
+const deep = x => depth[clamp(Math.floor(x), 0, W - 1)] ?? 0
+const surface = x => H - base(x) - (deep(x - 2) + deep(x) + deep(x + 2)) / 3
+const addSnow = (x, mass) => { depth[clamp(Math.floor(x), 0, W - 1)] += mass }
+const spill = (x, mass, reach) => {
+  const n = Math.max(1, Math.ceil(reach))
+  for (let d = -n; d <= n; d++) addSnow(x + d, mass / (n * 2 + 1))
+}
+const tall = item => item.balls.reduce((sum, r, i) => sum + r * 2 - (i ? r * 0.35 : 0), 0)
+const outfit = () => Math.floor(Math.random() * 5)
+
+const puff = (x, y, count, mass, push = 0) => {
+  for (let i = 0; i < count; i++) {
+    flakes.push({ x, y, vx: push + (Math.random() - 0.5) * 1.6, vy: -0.6 - Math.random() * 1.3, mass: mass / count, big: i % 2 })
+  }
+}
+
+const fresh = () => {
+  depth = Array.from({ length: W }, (_, x) => START + Math.sin(x / 11) * 1.2)
+  flakes = []
+  held = null
+  items = [
+    { x: W * 0.72, y: 0, v: 0, vx: 0, balls: [13, 9], wear: 0 },
+    { x: W * 0.46, y: 0, v: 0, vx: 0, balls: [8], wear: 1 },
+  ]
+  for (const item of items) item.y = surface(item.x) + 1
+  friend.x = W * 0.12
+}
+
+// Saved in shares of the screen, so another screen size can take it.
+const save = () => ({
+  depth: Array.from({ length: 200 }, (_, i) => Math.round(deep((i / 200) * W) * 10) / 10),
+  items: items.map(item => ({ x: item.x / W, balls: item.balls.map(r => Math.round(r * 10) / 10), wear: item.wear })),
+  amount,
+})
+const load = saved => {
+  try {
+    if (!Array.isArray(saved.depth) || !Array.isArray(saved.items)) return false
+    depth = Array.from({ length: W }, (_, x) => clamp(Number(saved.depth[Math.floor((x / W) * saved.depth.length)]) || 0, 0, 40))
+    items = saved.items.slice(0, MAX_ITEMS).map(item => ({
+      x: clamp(Number(item.x) * W || 0, 6, W - 6), y: 0, v: 0, vx: 0, wear: Number(item.wear) % 5 || 0,
+      balls: item.balls.slice(0, MAX_BALLS).map(r => clamp(Number(r) || MIN_R, MIN_R, MAX_R)),
+    }))
+    for (const item of items) item.y = surface(item.x) + 1
+    amount = AMOUNTS[saved.amount] ? saved.amount : 1
+    held = null
+    return true
+  } catch { return false }
+}
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save())) } catch {} }
+
+const rect = (c, x, y, w, h, color) => { c.fillStyle = color; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)) }
+const disc = (c, cx, cy, r, color) => {
+  c.fillStyle = color
+  for (let y = -Math.ceil(r); y <= r; y++) {
+    const half = Math.sqrt(Math.max(0, r * r + 0.5 - y * y))
+    if (half > 0) c.fillRect(Math.round(cx - half), Math.round(cy + y), Math.max(1, Math.round(half * 2)), 1)
+  }
+}
+
+const drawBackdrop = () => {
+  backdrop = document.createElement('canvas')
+  backdrop.width = W; backdrop.height = H
+  const c = backdrop.getContext('2d')
+  const land = H * 0.87
+  const sky = ['#27376b', '#33457d', '#46568f', '#6169a0', '#8579ab', '#ad8bb0', '#d39fae', '#f0b9a8']
+  sky.forEach((color, i) => {
+    const y = (land * i) / sky.length
+    rect(c, 0, y, W, land, color)
+    // A dithered edge between two bands.
+    for (let x = i % 2; x < W && i; x += 2) rect(c, x, y - 1, 1, 1, color)
+  })
+  for (let i = 0; i < W / 7; i++) rect(c, (i * 73.7) % W, (i * 31.3) % (land * 0.38), 1, 1, i % 4 ? '#8f9cc9' : '#fff')
+  disc(c, W * 0.84, H * 0.3, Math.min(W, H) * 0.055, '#fff1d6')
+  const ridge = (level, wave, color, edge) => {
+    for (let x = 0; x < W; x++) {
+      const y = land - level * H + Math.sin(x / wave) * H * 0.035 + Math.sin(x / (wave * 0.37) + 1) * H * 0.014
+      rect(c, x, y, 1, H, color)
+      rect(c, x, y, 1, 2, edge)
+    }
+  }
+  const pine = (x, y, s, color, snow) => {
+    rect(c, x - 1, y - 2, 2, 3, '#4a3a4c')
+    for (let t = 0; t < 3; t++) {
+      const w = s * (1 - t * 0.25), top = y - 2 - t * s * 0.5
+      for (let i = 0; i < s * 0.7; i++) {
+        const half = (w * (1 - i / (s * 0.7))) / 2
+        rect(c, x - half, top - i, half * 2, 1, color)
+        if (i > s * 0.4) rect(c, x - half, top - i, half, 1, snow)
+      }
+    }
+  }
+  ridge(0.24, 61, '#a99cc4', '#cdbdd8')
+  ridge(0.15, 43, '#8a93c4', '#b9c0e2')
+  const spots = Array.from({ length: Math.ceil(W / 17) }, (_, i) => i * 17 + ((i * 29) % 11))
+  for (const x of spots) pine(x, land - H * 0.07 + ((x * 7) % 9), 9 + (x % 6), '#3d5a86', '#b9c9ea')
+  ridge(0.05, 37, '#b4c3ea', '#dbe4fa')
+  // The cabin, lit from inside.
+  const x = W * 0.27, y = land - H * 0.035, k = clamp(H / 150, 0.7, 1.3)
+  rect(c, x + 22 * k, y - 27 * k, 5 * k, 12 * k, '#6b4152'); rect(c, x + 21 * k, y - 28 * k, 7 * k, 2, '#f4f7ff')
+  rect(c, x, y - 14 * k, 32 * k, 15 * k, '#7b4a4c')
+  for (let i = 0; i < 4; i++) rect(c, x, y - (13 - i * 4) * k, 32 * k, 1, '#643c46')
+  for (let i = 0; i < 9 * k; i++) rect(c, x - 3 * k + i * 1.1, y - 14 * k - i, 38 * k - i * 2.2, 1, i < 2 ? '#c6d4f2' : '#f4f7ff')
+  rect(c, x + 5 * k, y - 10 * k, 7 * k, 6 * k, '#ffc46b'); rect(c, x + 8 * k, y - 10 * k, 1, 6 * k, '#7b4a4c')
+  rect(c, x + 19 * k, y - 10 * k, 7 * k, 11 * k, '#4b2f3d'); rect(c, x + 24 * k, y - 5 * k, 1, 1, '#ffc46b')
+}
+
+const SCARVES = [['#d9483b', '#a93129'], ['#2f8f83', '#1f6b63'], ['#e6a02c', '#b87817'], ['#6c5bd0', '#4d3fa3'], ['#d95a93', '#a93d6e']]
+
+const drawItem = (item, isHeld) => {
+  const x = item.x
+  let bottom = item.y
+  const centers = item.balls.map((r, i) => {
+    if (i) bottom += r * 0.35
+    const y = bottom - r
+    bottom -= r * 2
+    return y
+  })
+  if (!isHeld) {
+    const r = item.balls[0]
+    rect(ctx, x - r * 0.4, surface(x) + 1, r * 1.9, 2, '#b4c3ea')
+  }
+  item.balls.forEach((r, i) => {
+    const y = centers[i]
+    disc(ctx, x, y, r, '#a9bbe6')
+    disc(ctx, x - r * 0.1, y - r * 0.12, r * 0.9, '#d6e1f8')
+    disc(ctx, x - r * 0.2, y - r * 0.22, r * 0.72, '#ffffff')
+    // Specks turn as a lone ball is rolled.
+    if (item.balls.length === 1) {
+      for (let n = 0; n < 4; n++) {
+        const a = x / r + n * 1.7
+        rect(ctx, x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, 2, 1, '#b4c3ea')
+      }
+    }
+  })
+  if (item.balls.length < 2) return
+  const last = item.balls.length - 1, r = item.balls[last], y = centers[last]
+  const u = Math.max(1, Math.round(r / 6)), ink = '#2a2f45', [scarf, fold] = SCARVES[item.wear]
+  const br = item.balls[last - 1], by = centers[last - 1]
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < br * 0.8; i++) rect(ctx, x + side * (br * 0.8 + i), by - br * 0.15 - i * 0.6, u, u, '#7a5236')
+    rect(ctx, x + side * (br * 1.35), by - br * 0.75, u, u * 2, '#7a5236')
+  }
+  for (let i = 0; i < 3; i++) rect(ctx, x - u, by - br * 0.35 + i * br * 0.42, u * 1.6, u * 1.6, ink)
+  const neck = y + r * 0.72
+  rect(ctx, x - r * 0.82, neck, r * 1.64, u * 2, scarf)
+  rect(ctx, x + r * 0.2, neck + u, u * 2.4, r * 0.75, scarf); rect(ctx, x + r * 0.2 + u * 1.5, neck + u, u, r * 0.75, fold)
+  const blink = (tick + Math.round(item.x) * 7) % 160 < 5
+  for (const side of [-1, 1]) rect(ctx, x + side * r * 0.36 - u / 2, y - r * 0.22 + (blink ? u : 0), u, blink ? 1 : u * 2, ink)
+  rect(ctx, x - u / 2, y + r * 0.08, r * 0.7, u, '#ee8a2c'); rect(ctx, x - u / 2, y + r * 0.08 + u, r * 0.38, u, '#cf6d17')
+  const top = y - r * 0.72
+  if (item.wear % 2 === 0) {
+    rect(ctx, x - r * 0.95, top, r * 1.9, u, ink); rect(ctx, x - r * 0.58, top - r * 0.95, r * 1.16, r * 0.95, ink)
+    rect(ctx, x - r * 0.58, top - u * 2, r * 1.16, u * 2, scarf)
+  } else {
+    for (let i = 0; i < r * 0.7; i++) {
+      const half = r * 0.68 * Math.sqrt(1 - (i / (r * 0.7)) ** 2)
+      rect(ctx, x - half, top - i, half * 2, 1, scarf)
+    }
+    rect(ctx, x - r * 0.76, top, r * 1.52, u, '#f4f7ff')
+    disc(ctx, x, top - r * 0.75, r * 0.2, '#f4f7ff')
+  }
+}
+
+const FRIEND = ['..bbbbbbbbbb..', '..bbbbbbbbbb..', '..bbbbbbbbbb..', 'bbbbbbbbbbbbbb', 'bbbbbbbbbbbbbb', '..rrrrrrrrrd..', '..bbbbbbrrdb..', '..cccccccrdc..', '...c.c..c.c...', '...c.c..c.c...']
+const INKS = { b: '#b8704f', c: '#8f5236', r: '#d9483b', d: '#a93129' }
+const drawFriend = () => {
+  const s = 2, hop = friend.hop > 0 ? Math.sin((friend.hop / 16) * Math.PI) * 11 : 0
+  const step = friend.rest <= 0 && !still.matches && Math.floor(tick / 6) % 2
+  const left = friend.x - 14, top = surface(friend.x) - 19 - hop
+  rect(ctx, friend.x - 9, surface(friend.x) + 1, 20, 2, '#b4c3ea')
+  FRIEND.forEach((row, y) => [...row].forEach((name, x) => {
+    if (INKS[name]) rect(ctx, left + x * s, top + y * s - (y === 9 && step && x % 4 < 2 ? s : 0), s, s, INKS[name])
+  }))
+  const blink = tick % 130 < 5
+  for (const x of [4, 9]) rect(ctx, left + x * s, top + (blink ? 6 : 4), s, blink ? 1 : 4, '#2a2f45')
+}
+
+const draw = () => {
+  ctx.drawImage(backdrop, 0, 0)
+  for (const f of flakes) if (f.far) rect(ctx, f.x, f.y, 1, 1, '#dfe7fb')
+  for (let x = 0; x < W; x++) {
+    const y = H - base(x) - depth[x]
+    rect(ctx, x, y, 1, H, '#ffffff')
+    rect(ctx, x, y + 2 + depth[x] * 0.35, 1, H, '#e3ebfb')
+    rect(ctx, x, H - base(x), 1, H, '#c2d0f0')
+    rect(ctx, x, H - base(x) * 0.5, 1, H, '#a9bbe6')
+  }
+  drawFriend()
+  for (const item of items) drawItem(item)
+  if (held) {
+    const goal = target(held)
+    if (goal && held.balls[0] >= MIN_R) {
+      const y = goal.y - tall(goal) - 6 - (still.matches ? 0 : Math.round(Math.sin(tick / 6)))
+      for (let i = 0; i < 4; i++) rect(ctx, goal.x - 3 + i, y + i, 7 - i * 2, 1, '#ffc46b')
+    }
+    if (held.balls[0] > 1) drawItem(held, true)
+  }
+  for (const f of flakes) if (!f.far) rect(ctx, f.x, f.y, f.big ? 2 : 1, f.big ? 2 : 1, '#fff')
+  if (keys && hand) { rect(ctx, hand.x - 4, hand.y, 9, 1, '#ffc46b'); rect(ctx, hand.x, hand.y - 4, 1, 9, '#ffc46b') }
+}
+
+// The stack a lone ball would land on from here.
+const target = ball => ball.balls.length > 1 ? null : items.find(item =>
+  item !== ball && item.balls.length < MAX_BALLS &&
+  Math.abs(item.x - ball.x) < (item.balls.at(-1) + ball.balls[0]) * 0.75 &&
+  ball.y < item.y - tall(item) * 0.45)
+
+const gather = () => {
+  if (!held || held.balls.length > 1) return
+  let r = held.balls[0]
+  const reach = Math.floor(r * 0.8 + 3)
+  for (let d = -reach; d <= reach && r < MAX_R; d++) {
+    const x = Math.floor(held.x) + d
+    if (!(depth[x] > 0) || hand.y + r + 4 < H - base(x) - depth[x]) continue
+    const taken = Math.min(depth[x], 0.45)
+    depth[x] -= taken
+    r = radius(area(r) + taken * 1.5)
+  }
+  held.balls[0] = Math.min(r, MAX_R)
+}
+const carry = () => {
+  if (!held) return
+  const half = held.balls.length > 1 ? tall(held) / 2 : held.balls[0]
+  held.x = clamp(hand.x, 3, W - 3)
+  held.y = Math.min(hand.y + half, surface(held.x) + 2)
+}
+const say = text => { $('hint').textContent = text }
+
+let downAt = null, keys = false, trail = []
+const down = (x, y) => {
+  hand = { x, y }
+  downAt = { x, y }
+  trail = []
+  if (Math.abs(x - friend.x) < 15 && Math.abs(y - surface(friend.x) + 10) < 13) { friend.hop = 16; return }
+  const hit = items.findLast(item => Math.abs(item.x - x) < Math.max(5, item.balls[0]) && y < item.y + 2 && y > item.y - tall(item) - (item.balls.length > 1 ? 9 : 2))
+  if (hit) items = items.filter(item => item !== hit)
+  held = hit ?? { x, y, v: 0, vx: 0, balls: [0], wear: outfit() }
+  canvas.classList.add('hold')
+  if (!hit) { gather(); carry() }
+}
+const move = (x, y) => {
+  const from = hand
+  hand = { x, y }
+  trail.push({ x, y, t: performance.now() })
+  if (trail.length > 6) trail.shift()
+  if (held) {
+    if (downAt && Math.hypot(x - downAt.x, y - downAt.y) < 2) return
+    downAt = null
+    // Follow the way there, so a quick drag still rolls.
+    const steps = Math.min(12, Math.ceil(Math.abs(x - from.x) / 4) || 1)
+    for (let i = 1; i <= steps; i++) {
+      hand = { x: from.x + ((x - from.x) * i) / steps, y: from.y + ((y - from.y) * i) / steps }
+      carry(); gather()
+    }
+    carry()
+    return
+  }
+  if (!from || from.x === x) return
+  const way = Math.sign(x - from.x), steps = Math.min(90, Math.ceil(Math.abs(x - from.x)))
+  for (let i = 1; i <= steps; i++) {
+    const at = Math.floor(from.x + ((x - from.x) * i) / steps)
+    if (!(depth[at] > 0.3) || y < H - base(at) - depth[at] - 2) continue
+    const pushed = depth[at] * 0.4
+    depth[at] -= pushed
+    addSnow(at + way * 4, pushed * 0.94)
+    if (i % 4 === 0) puff(at, H - base(at) - depth[at] - 1, 1, pushed * 0.06, way * 0.5)
+    else addSnow(at + way * 4, pushed * 0.06)
+  }
+}
+const up = () => {
+  canvas.classList.remove('hold')
+  if (!held) { downAt = null; return }
+  if (downAt && held.balls.length > 1) { held.wear = (held.wear + 1) % 5; puff(held.x, held.y - tall(held), 5, 0) }
+  const a = trail[0], b = trail.at(-1)
+  const fast = a && b && performance.now() - b.t < 80 && b.t > a.t ? 16 / (b.t - a.t) : 0
+  held.vx = downAt ? 0 : clamp((b?.x - a?.x) * fast * 0.45 || 0, -4, 4)
+  held.v = downAt ? 0 : clamp((b?.y - a?.y) * fast * 0.45 || 0, -5, 3)
+  if (held.balls[0] >= 1) items.push(held)
+  held = null
+  downAt = null
+  while (items.length > MAX_ITEMS) { const old = items.shift(); old.balls.forEach(r => spill(old.x, area(r) / 2, r * 2)) }
+}
+
+const stack = (ball, goal) => {
+  const below = goal.balls.at(-1)
+  // A ball bigger than the one it lands on goes underneath.
+  if (goal.balls.length === 1 && ball.balls[0] > below) goal.balls = [ball.balls[0], below]
+  else goal.balls.push(ball.balls[0])
+  const i = goal.balls.length - 1, r = Math.max(MIN_R, Math.min(goal.balls[i], goal.balls[i - 1] * 0.8))
+  puff(goal.x, goal.y - tall(goal) + r, 10, Math.max(0, area(goal.balls[i]) - area(r)) * 0.6)
+  goal.balls[i] = r
+  if (goal.balls.length === 2) goal.wear = ball.wear
+  items = items.filter(item => item !== ball)
+  friend.hop = 16
+  const men = items.filter(item => item.balls.length > 1).length
+  say(goal.balls.length < MAX_BALLS ? `눈사람 ${men}개! 하나 더 올리면 키가 커지고, 톡 누르면 옷을 갈아입어요.` : `키 큰 눈사람 완성! 지금 눈밭에 눈사람이 ${men}개 있어요.`)
+}
+
+const step = () => {
+  tick++
+  const total = depth.reduce((sum, d) => sum + d, 0), isFull = total > W * FULL
+  if (still.matches) {
+    for (const f of flakes) addSnow(f.x, f.mass)
+    flakes = []
+    if (!isFull) for (let x = 0; x < W; x++) depth[x] += 0.003 * AMOUNTS[amount][1]
+  } else {
+    for (let n = (W / 260) * AMOUNTS[amount][1]; n > 0; n--) {
+      if (Math.random() > n) break
+      const far = Math.random() < 0.4
+      flakes.push({ x: Math.random() * W, y: -2, vx: 0, vy: (far ? 0.35 : 0.6) + Math.random() * 0.4, mass: isFull ? 0 : far ? 0.4 : 2, far, big: Math.random() < 0.4, falls: true })
+    }
+  }
+  flakes = flakes.filter(f => {
+    if (!f.falls) f.vy += 0.12
+    f.x += f.vx + (f.falls ? Math.sin(tick / 30 + f.vy * 40) * 0.18 : 0)
+    f.y += f.vy
+    if (f.x < 0) f.x += W
+    if (f.x >= W) f.x -= W
+    if (f.vy > 0 && f.y >= H - base(f.x) - deep(f.x)) { addSnow(f.x, f.mass); return false }
+    return true
+  })
+  for (let pass = 0; pass < 2; pass++) {
+    for (let x = 0; x < W - 1; x++) {
+      const slide = depth[x] - depth[x + 1], over = Math.abs(slide) - 0.8
+      if (over > 0) { const m = Math.sign(slide) * over * 0.25; depth[x] -= m; depth[x + 1] += m }
+    }
+  }
+  if (isFull) for (let x = 0; x < W; x++) depth[x] *= 0.9995
+  if (held && !downAt) carry()
+
+  for (const item of [...items]) {
+    if (!items.includes(item)) continue
+    const ground = surface(item.x) + 1, before = item.y
+    item.x += item.vx
+    if (item.x < 5 || item.x > W - 5) { item.x = clamp(item.x, 5, W - 5); item.vx *= -0.5 }
+    if (item.y < ground - 1.5 || item.v < 0) {
+      item.v += 0.35
+      item.y += item.v
+      const goal = item.v > 0 && target({ ...item, y: before })
+      if (goal && goal !== item && goal.v === 0 && item.y >= goal.y - tall(goal)) { stack(item, goal); continue }
+      if (item.y < ground) continue
+      const thump = item.v
+      item.y = ground; item.v = 0; item.vx *= 0.4
+      if (item.balls.length === 1 && item.balls[0] < MIN_R) {
+        items = items.filter(one => one !== item)
+        puff(item.x, ground - 2, 8, area(item.balls[0]) * 0.65)
+        continue
+      }
+      if (thump > 1.5) puff(item.x, ground, 6, 0)
+    }
+    item.y = ground; item.v = 0
+    item.vx = Math.abs(item.vx) < 0.05 ? 0 : item.vx * 0.92
+    // Neighbours make room.
+    for (const other of items) {
+      const gap = (item.balls[0] + other.balls[0]) * 0.8, d = item.x - other.x
+      if (other !== item && other.v === 0 && Math.abs(d) < gap) item.x = clamp(item.x + (d >= 0 ? 0.4 : -0.4), 5, W - 5)
+    }
+  }
+
+  if (friend.hop > 0) friend.hop--
+  if (!still.matches) {
+    if (friend.rest > 0) friend.rest--
+    else {
+      friend.x += friend.way * 0.22
+      if (friend.x < 18 || friend.x > W - 18) friend.way = friend.x < 18 ? 1 : -1
+      if (Math.random() < 0.006) { friend.rest = 90 + Math.random() * 200; friend.way = Math.random() < 0.5 ? 1 : -1 }
+    }
+  }
+}
+
+const fit = () => {
+  const w = innerWidth, h = innerHeight
+  if (!w || !h) return
+  const saved = W ? save() : null
+  size = clamp(Math.round(Math.min(w / 150, h / 135)), 2, 9)
+  W = canvas.width = Math.ceil(w / size)
+  H = canvas.height = Math.ceil(h / size)
+  if (saved) { load(saved); friend.x = clamp(friend.x, 18, W - 18) }
+  flakes = []
+  drawBackdrop()
+}
+
+const at = e => [e.clientX / size, e.clientY / size]
+let active = null
+canvas.addEventListener('pointerdown', e => {
+  if (e.button || active !== null) return
+  active = e.pointerId; keys = false
+  try { canvas.setPointerCapture(e.pointerId) } catch {}
+  down(...at(e))
+})
+canvas.addEventListener('pointermove', e => { if (active === null || active === e.pointerId) { keys = false; move(...at(e)) } })
+const end = e => { if (e.pointerId === active) { active = null; up(); if (e.pointerType !== 'mouse') hand = null; store() } }
+canvas.addEventListener('pointerup', end)
+canvas.addEventListener('pointercancel', end)
+canvas.addEventListener('pointerleave', () => { if (active === null) hand = null })
+canvas.addEventListener('keydown', e => {
+  const go = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]
+  if (!go && e.key !== ' ') return
+  e.preventDefault()
+  keys = true
+  hand ??= { x: W / 2, y: surface(W / 2) }
+  if (go) move(clamp(hand.x + go[0], 2, W - 2), clamp(hand.y + go[1], 2, H - 2))
+  else if (!e.repeat) { if (held) { trail = []; up(); store() } else down(hand.x, hand.y) }
+})
+
+const label = () => { $('amount').textContent = `눈: ${AMOUNTS[amount][0]}` }
+$('amount').addEventListener('click', () => { amount = (amount + 1) % 3; label(); store() })
+let undo = 0
+$('fresh').addEventListener('click', () => {
+  clearTimeout(undo)
+  if (previous) { load(previous); previous = null; $('fresh').textContent = '새 눈밭'; say('눈밭을 되돌렸어요.') }
+  else {
+    previous = save(); fresh(); $('fresh').textContent = '되돌리기'; say(FIRST_HINT)
+    undo = setTimeout(() => { previous = null; $('fresh').textContent = '새 눈밭' }, 8000)
+  }
+  label(); store()
+})
+
+let last = 0, late = 0
+const frame = now => {
+  late = Math.min(late + now - (last || now), 100)
+  last = now
+  while (late >= 16) { step(); late -= 16.7 }
+  draw()
+  requestAnimationFrame(frame)
+}
+const start = data => {
+  fit()
+  let saved = data?.items ? data : null
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(KEY)) } catch {} }
+  if (!saved || !load(saved)) fresh()
+  friend.x = W * 0.12
+  label()
+  addEventListener('resize', fit)
+  addEventListener('pagehide', store)
+  setInterval(store, 5000)
+  requestAnimationFrame(frame)
+}
+const hot = window.claude?.hot
+hot?.snapshot?.(() => save())
+if (hot?.ready) hot.ready(start); else start(hot?.data)
+}
+</script>
+</body>
+</html>

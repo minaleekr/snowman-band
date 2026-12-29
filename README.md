@@ -34,3 +34,9 @@ claude plugin install snowman-band --marketplace minaleekr/snowman-band
 **클라우드 세션**에서는 끌기 대신 건드리는 눈밭이 나옵니다. 눈더미, 모자, 목도리, 당근, 나뭇가지에 마우스를 대면 날아가 눈사람이 됩니다. **눈밭 새로 만들기** 버튼으로 다시 시작합니다. VS Code에서는 움직이는 그림만 나옵니다.
 
 Rolling needs a session on your own computer (desktop app, or a terminal with mouse support). In a cloud session, hover the snow mounds, hat, scarf, carrot and twigs instead: they fly over and build the snowman. VS Code shows a moving picture only.
+
+## 웹페이지 / Web page
+
+`docs/index.html`은 화면 전체에서 노는 눈밭입니다. 설치 없이 브라우저로 이 파일을 열면 됩니다. 눈덩이를 굴려 3단까지 쌓을 수 있고, 휴대폰 터치도 됩니다.
+
+`docs/index.html` is a full-screen version of the snowfield. Open it in any browser; nothing to install. It works with touch too.
