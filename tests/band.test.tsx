@@ -112,3 +112,16 @@ test('other surfaces keep the picture, and /snowman hides it', async $ => {
   expect(await shown.find({ type: 'Client' })).toBeDefined()
   await shown.unmount()
 })
+
+test('where the page runs no module, the scriptless field is drawn', async ($, on) => {
+  on('state.get', { plugin: 'snowman-band', key: 'isScriptless' }, () => ({
+    value: { value: true, version: 1 },
+  }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Client' })).toBeUndefined()
+  const before = (await ui.find({ type: 'Svg' }))?.props.source
+  expect(before).toBeDefined()
+  await ui.press({ key: 'again' })
+  expect((await ui.find({ type: 'Svg' }))?.props.source === before).toBe(false)
+  await ui.unmount()
+})

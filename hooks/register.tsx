@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import { ALT, HEIGHT, SCENE, WIDTH } from './scene'
+import { PLAY_ALT, playScene } from './play'
 
 const isHidden = atom({ plugin: 'snowman-band', key: 'isHidden' } as const, false)
 const resets = atom({ plugin: 'snowman-band', key: 'resets' } as const, 0)
+// A cloud session's page runs no surface module; `ui.fault` is how it says so.
+const isScriptless = atom({ plugin: 'snowman-band', key: 'isScriptless' } as const, false)
 
 const ROWS = 9
 const MIN_ROWS = 7
@@ -32,6 +34,12 @@ export const register: Register = on => {
     return { text: wasHidden ? '눈밭이 돌아왔어요.' : '눈밭을 숨겼어요.' }
   })
 
+  on('ui.fault', async ($, e, next) => {
+    await update($, isScriptless, () => true)
+
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || (await read($, isHidden))) {
       return next(e)
@@ -55,7 +63,7 @@ export const register: Register = on => {
       )
     }
 
-    if (e.surface === 'desktop') {
+    if (e.surface === 'desktop' && !(await read($, isScriptless))) {
       const { Box, Client } = $.ui.resolve(e)
 
       return (
@@ -71,9 +79,19 @@ export const register: Register = on => {
       )
     }
 
-    // VS Code and phones have no Client, so they keep the moving picture.
-    const { Svg } = $.ui.resolve(e)
+    const { Box, Button, Svg } = $.ui.resolve(e)
 
-    return <Svg source={SCENE} alt={ALT} width={WIDTH} height={HEIGHT} isInteractive />
+    return (
+      <Box flexDirection="column" gap="xs">
+        <Svg source={playScene(count)} alt={PLAY_ALT} isInteractive />
+        <Box justifyContent="flex-end">
+          <Button
+            key="again"
+            label="눈밭 새로 만들기"
+            onPress={() => update($, resets, n => n + 1)}
+          />
+        </Box>
+      </Box>
+    )
   })
 }

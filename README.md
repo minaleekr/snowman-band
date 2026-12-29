@@ -29,5 +29,8 @@ claude plugin install snowman-band --marketplace minaleekr/snowman-band
 - `/snowman`: 숨기기, 다시 보이기 (hide or show)
 - `/snowman reset`: 새 눈밭으로 시작 (start over)
 
-데스크톱 앱과 마우스를 지원하는 터미널에서 놀 수 있습니다. 모바일 앱과 VS Code에서는 움직이는 그림만 나옵니다.
-Play works in the desktop app and in terminals with mouse support; phones and VS Code show a moving picture only.
+위 방법은 내 컴퓨터에서 도는 세션(데스크톱 앱, 마우스를 지원하는 터미널)에서 됩니다.
+
+**클라우드 세션**에서는 끌기 대신 건드리는 눈밭이 나옵니다. 눈더미, 모자, 목도리, 당근, 나뭇가지에 마우스를 대면 날아가 눈사람이 됩니다. **눈밭 새로 만들기** 버튼으로 다시 시작합니다. VS Code에서는 움직이는 그림만 나옵니다.
+
+Rolling needs a session on your own computer (desktop app, or a terminal with mouse support). In a cloud session, hover the snow mounds, hat, scarf, carrot and twigs instead: they fly over and build the snowman. VS Code shows a moving picture only.
